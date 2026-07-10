@@ -20,7 +20,7 @@ The MARS framework architecture. The system processes the Market State ($s_t$) t
 
 This version uses the corrected causal safety-label path by default. Safety-critic targets are computed and stored per transition using only information available at that transition's own timestep. The original legacy path is still available for comparison with `--safety_label_mode legacy`, but new experiments should use the default `causal` mode.
 
-The repository also includes a validation-only BMID checkpoint selector in `helper/bmid_selector.py`. BMID is a model-selection utility, not a change to the MARS trading architecture. It selects a saved checkpoint from validation return, validation Sharpe, and validation drawdown only; it does not inspect test performance.
+The repository also includes a validation-only BMID checkpoint selector in `helper/bmid_selector.py`. BMID is a model-selection utility, not a change to the MARS trading architecture. In `python main.py --mode both`, training automatically runs BMID after validation statistics are saved, reloads the BMID-selected checkpoint, and evaluates that checkpoint on the test set. BMID selects from validation return, validation Sharpe, and validation drawdown only; it does not inspect test performance.
 
 ## Included Test Scenario
 
@@ -72,34 +72,20 @@ python main.py --mode test --model_path result/best_models/
 python main.py --mode both
 ```
 
-### Optional: Select a Checkpoint with BMID
-
-After training, select a checkpoint using validation-only BMID:
-
-```bash
-python helper/bmid_selector.py \
-  --stats result/training_validation_stats.csv \
-  --checkpoint-root result \
-  --dataset DJI_2024 \
-  --episode-min 100 \
-  --episode-max 150
-```
-
-The command writes `result/bmid_selected_checkpoint.json`, including the selected episode and checkpoint path. Evaluate the selected checkpoint with:
-
-```bash
-python main.py --mode test --model_path result/models_episode_<selected_episode>/
-```
+In `both` mode, MARS trains first, automatically selects a checkpoint using the frozen validation-only BMID rule, writes `result/bmid_selected_checkpoint.json`, reloads the selected checkpoint, and then evaluates it on the test set.
 
 ## 📖 Citation
 
 If you use MARS in your research, please cite:
 
 ```bibtex
-@article{chen2025mars,
+@inproceedings{chen2026mars,
   title={MARS: A Meta-Adaptive Reinforcement Learning Framework for Risk-Aware Multi-Agent Portfolio Management},
   author={Chen, Jiayi and Li, Jing and Wang, Guiling},
-  journal={arXiv preprint arXiv:2508.01173},
-  year={2025}
+  booktitle={Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume={40},
+  number={24},
+  pages={20092--20099},
+  year={2026}
 }
 ```

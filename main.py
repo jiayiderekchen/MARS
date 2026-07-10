@@ -11,12 +11,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import os
 import time
+import json
 from datetime import datetime
 import argparse
+from pathlib import Path
 from typing import Dict, List, Tuple, Optional
 import config
 import utils
 from multi_agent import MultiAgentSystem
+from helper.bmid_selector import load_validation_stats, select_bmid_checkpoint
 
 def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame, 
           validation_data: pd.DataFrame, returns_history: pd.DataFrame,
@@ -594,6 +597,75 @@ def plot_test_results(portfolio_values: List[float], baseline_data: pd.DataFrame
     plt.savefig(f"{config.RESULT_DIR}/test_results.png")
     plt.close()
 
+def select_checkpoint_with_bmid() -> Optional[str]:
+    """
+    Select a checkpoint using frozen validation-only BMID.
+
+    This is a model-selection step. It uses training_validation_stats.csv only
+    and does not inspect test performance.
+    """
+    if not getattr(config, "USE_BMID_SELECTOR", True):
+        return None
+
+    result_dir = Path(config.RESULT_DIR)
+    stats_path = result_dir / "training_validation_stats.csv"
+    if not stats_path.exists():
+        print(f"Warning: BMID stats file not found: {stats_path}")
+        return None
+
+    stats = load_validation_stats(stats_path)
+    center = {
+        "return": getattr(config, "BMID_CENTER_RETURN", 0.25),
+        "sharpe": getattr(config, "BMID_CENTER_SHARPE", 1.80),
+        "drawdown": getattr(config, "BMID_CENTER_DRAWDOWN", 0.11),
+    }
+    weights = {
+        "return": getattr(config, "BMID_WEIGHT_RETURN", 1.0),
+        "sharpe": getattr(config, "BMID_WEIGHT_SHARPE", 0.20),
+        "drawdown": getattr(config, "BMID_WEIGHT_DRAWDOWN", 0.75),
+    }
+
+    episode_min = getattr(config, "BMID_EPISODE_MIN", None)
+    episode_max = getattr(config, "BMID_EPISODE_MAX", None)
+    try:
+        selected = select_bmid_checkpoint(
+            stats=stats,
+            center=center,
+            weights=weights,
+            checkpoint_root=result_dir,
+            episode_min=episode_min,
+            episode_max=episode_max,
+        )
+    except ValueError as exc:
+        print(f"Warning: BMID selection failed with configured episode band: {exc}")
+        print("Retrying BMID over all saved validation checkpoints.")
+        selected = select_bmid_checkpoint(
+            stats=stats,
+            center=center,
+            weights=weights,
+            checkpoint_root=result_dir,
+            episode_min=None,
+            episode_max=None,
+        )
+
+    selected["dataset"] = getattr(config, "BMID_DATASET", "DJI_2024")
+    selected["stats_path"] = str(stats_path)
+    selected["selection_protocol"] = "validation_only_bmid"
+    output_path = result_dir / "bmid_selected_checkpoint.json"
+    output_path.write_text(json.dumps(selected, indent=2) + "\n")
+
+    checkpoint_path = selected["checkpoint_path"]
+    print(
+        "\nBMID selected checkpoint "
+        f"episode {selected['selected_episode']} from validation metrics only."
+    )
+    print(f"BMID checkpoint path: {checkpoint_path}")
+    print(f"BMID selection file: {output_path}")
+    if not selected["checkpoint_exists"]:
+        print(f"Warning: selected checkpoint directory does not exist: {checkpoint_path}")
+        return None
+    return checkpoint_path
+
 def main():
     """
     Main function.
@@ -647,17 +719,18 @@ def main():
                     train_phase_returns_history, validation_phase_returns_history,
                     safety_label_mode=args.safety_label_mode) # Modified train call
         
-        # --- START: CODE FIX ---
-        # After training in 'both' mode, reload the best model to ensure the test uses
-        # the best-performing checkpoint, not the final-epoch model.
         if args.mode == "both":
-            best_model_path = f"{config.RESULT_DIR}/best_models"
-            if os.path.exists(best_model_path):
-                print(f"\nReloading best model from {best_model_path} for testing phase.")
-                multi_agent.load_models(best_model_path)
+            selected_model_path = select_checkpoint_with_bmid()
+            if selected_model_path is not None:
+                print(f"\nReloading BMID-selected model from {selected_model_path} for testing phase.")
+                multi_agent.load_models(selected_model_path)
             else:
-                print("\nWarning: 'best_models' directory not found. Proceeding with final model from training.")
-        # --- END: CODE FIX ---
+                best_model_path = f"{config.RESULT_DIR}/best_models"
+                if os.path.exists(best_model_path):
+                    print(f"\nReloading best model from {best_model_path} for testing phase.")
+                    multi_agent.load_models(best_model_path)
+                else:
+                    print("\nWarning: no BMID or best model found. Proceeding with final model from training.")
     
     if args.mode in ["test", "both"]:
         # Load best models if available and not in "both" mode
