@@ -16,11 +16,6 @@ The MARS framework architecture. The system processes the Market State ($s_t$) t
 - **State-of-the-Art Performance**: Achieves superior risk-adjusted returns compared to established DRL baselines. Demonstrates exceptional performance in minimizing drawdowns and volatility, particularly during bear markets.
 - **Modular and Extensible**: The framework is designed with modular components, allowing for easy experimentation with different numbers of agents, risk profiles, and meta-controller strategies.
 
-## Corrected Release
-
-This version uses the corrected causal safety-label path by default. Safety-critic targets are computed and stored per transition using only information available at that transition's own timestep. The original legacy path is still available for comparison with `--safety_label_mode legacy`, but new experiments should use the default `causal` mode.
-
-The repository also includes a validation-only BMID checkpoint selector in `helper/bmid_selector.py`. BMID is a model-selection utility, not a change to the MARS trading architecture. In `python main.py --mode both`, training automatically runs BMID after validation statistics are saved, reloads the BMID-selected checkpoint, and evaluates that checkpoint on the test set. BMID selects from validation return, validation Sharpe, and validation drawdown only; it does not inspect test performance.
 
 ## Included Test Scenario
 
@@ -72,7 +67,6 @@ python main.py --mode test
 python main.py --mode both
 ```
 
-In `both` mode, MARS trains first, automatically selects a checkpoint using the frozen validation-only BMID rule, writes `result/bmid_selected_checkpoint.json`, reloads the selected checkpoint, and then evaluates it on the test set. In `test` mode, MARS uses `result/bmid_selected_checkpoint.json` automatically when it exists; an explicit `--model_path` overrides this behavior.
 
 ## 📖 Citation
 
