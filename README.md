@@ -63,7 +63,7 @@ python main.py --mode train
 ### Step 2: Evaluate Performance
 
 ```bash
-python main.py --mode test --model_path result/best_models/
+python main.py --mode test
 ```
 
 ### Step 3: Train and Test Together
@@ -72,7 +72,7 @@ python main.py --mode test --model_path result/best_models/
 python main.py --mode both
 ```
 
-In `both` mode, MARS trains first, automatically selects a checkpoint using the frozen validation-only BMID rule, writes `result/bmid_selected_checkpoint.json`, reloads the selected checkpoint, and then evaluates it on the test set.
+In `both` mode, MARS trains first, automatically selects a checkpoint using the frozen validation-only BMID rule, writes `result/bmid_selected_checkpoint.json`, reloads the selected checkpoint, and then evaluates it on the test set. In `test` mode, MARS uses `result/bmid_selected_checkpoint.json` automatically when it exists; an explicit `--model_path` overrides this behavior.
 
 ## 📖 Citation
 

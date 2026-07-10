@@ -666,6 +666,34 @@ def select_checkpoint_with_bmid() -> Optional[str]:
         return None
     return checkpoint_path
 
+def load_bmid_selected_checkpoint_path() -> Optional[str]:
+    """
+    Load a previously selected BMID checkpoint path.
+
+    This does not run selection or inspect test results; it only reads the
+    validation-only selection file produced after training.
+    """
+    selection_path = Path(config.RESULT_DIR) / "bmid_selected_checkpoint.json"
+    if not selection_path.exists():
+        return None
+
+    try:
+        selected = json.loads(selection_path.read_text())
+    except (json.JSONDecodeError, OSError) as exc:
+        print(f"Warning: could not read BMID selection file {selection_path}: {exc}")
+        return None
+
+    checkpoint_path = selected.get("checkpoint_path")
+    if not checkpoint_path:
+        print(f"Warning: BMID selection file has no checkpoint_path: {selection_path}")
+        return None
+    if not os.path.exists(checkpoint_path):
+        print(f"Warning: BMID-selected checkpoint does not exist: {checkpoint_path}")
+        return None
+
+    print(f"Loading BMID-selected checkpoint from {selection_path}: {checkpoint_path}")
+    return checkpoint_path
+
 def main():
     """
     Main function.
@@ -733,15 +761,21 @@ def main():
                     print("\nWarning: no BMID or best model found. Proceeding with final model from training.")
     
     if args.mode in ["test", "both"]:
-        # Load best models if available and not in "both" mode
+        # In test mode, prefer the stored BMID selection unless the user provides
+        # an explicit model path.
         if args.mode == "test" and args.model_path is not None:
             multi_agent.load_models(args.model_path)
         elif args.mode == "test" and args.model_path is None:
-            # Try to load best models from default location
-            if os.path.exists(f"{config.RESULT_DIR}/best_models"):
-                multi_agent.load_models(f"{config.RESULT_DIR}/best_models")
+            selected_model_path = load_bmid_selected_checkpoint_path()
+            if selected_model_path is not None:
+                multi_agent.load_models(selected_model_path)
             else:
-                print("Warning: No model path specified and no best models found. Using untrained models.")
+                best_model_path = f"{config.RESULT_DIR}/best_models"
+                if os.path.exists(best_model_path):
+                    print(f"BMID selection not found. Loading best model from {best_model_path}.")
+                    multi_agent.load_models(best_model_path)
+                else:
+                    print("Warning: no model path, BMID selection, or best model found. Using untrained models.")
         
         # Pass the appropriate returns_history for the test phase
         test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data,
