@@ -22,8 +22,7 @@ from multi_agent import MultiAgentSystem
 from helper.bmid_selector import load_validation_stats, select_bmid_checkpoint
 
 def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame, 
-          validation_data: pd.DataFrame, returns_history: pd.DataFrame,
-          safety_label_mode: str = "causal"):
+          validation_data: pd.DataFrame, returns_history: pd.DataFrame):
     """
     Train the multi-agent system.
     
@@ -62,8 +61,7 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
             data=train_data,
             returns_history=returns_history,
             train=True,
-            batch_size=config.BATCH_SIZE,
-            safety_label_mode=safety_label_mode
+            batch_size=config.BATCH_SIZE
         )
         
         train_returns.append(train_stats["return"])
@@ -77,8 +75,7 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
                 data=validation_data,
                 returns_history=returns_history,
                 train=False,
-                batch_size=0,
-                safety_label_mode=safety_label_mode
+                batch_size=0
             )
             
             validation_returns.append(validation_stats["return"])
@@ -138,8 +135,7 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
 
 def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame, 
                 returns_history: pd.DataFrame, train: bool = True, 
-                batch_size: int = 64, populate_meta_buffer: bool = False,
-                safety_label_mode: str = "causal") -> Dict[str, float]:
+                batch_size: int = 64, populate_meta_buffer: bool = False) -> Dict[str, float]:
     """
     Run a single episode on the given data.
     
@@ -150,7 +146,6 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
         train: Whether to train the agents
         batch_size: Batch size for updates (0 for no updates)
         populate_meta_buffer: Whether to populate the meta-controller's replay buffer
-        safety_label_mode: "causal" stores per-transition labels; "legacy" keeps the original relabeling path
         
     Returns:
         Dictionary of episode statistics
@@ -194,14 +189,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
             if returns_history is not None and causal_history_end > 0 and not returns_history.empty
             else None
         )
-        legacy_returns_history = (
-            returns_history.iloc[:t]
-            if returns_history is not None and t > 0 and not returns_history.empty
-            else None
-        )
-        current_slice_returns_history = (
-            legacy_returns_history if safety_label_mode == "legacy" else causal_returns_history
-        )
+        current_slice_returns_history = causal_returns_history
 
         # Update agent weights periodically using meta-controller
         if t % config.META_UPDATE_FREQ == 0:
@@ -390,9 +378,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
         
         # Store experience in replay buffer if training
         if train:
-            safety_target = None
-            if safety_label_mode == "causal":
-                safety_target = utils.estimate_risk(normalized_state, action, causal_returns_history)
+            safety_target = utils.estimate_risk(normalized_state, action, causal_returns_history)
 
             for agent in multi_agent.agents:
                 agent.replay_buffer.add(
@@ -433,8 +419,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
     }
 
 def test(multi_agent: MultiAgentSystem, test_data: pd.DataFrame, 
-         returns_history: pd.DataFrame, baseline_data: pd.DataFrame = None,
-         safety_label_mode: str = "causal"):
+         returns_history: pd.DataFrame, baseline_data: pd.DataFrame = None):
     """
     Test the multi-agent system on the test data.
     
@@ -452,8 +437,7 @@ def test(multi_agent: MultiAgentSystem, test_data: pd.DataFrame,
         data=test_data,
         returns_history=returns_history,
         train=False,
-        batch_size=0,
-        safety_label_mode=safety_label_mode
+        batch_size=0
     )
     
     # Calculate composite performance score
@@ -710,9 +694,6 @@ def main():
                         help="Path to load models from (for testing)")
     parser.add_argument("--device", type=str, default="cpu",
                         help="Device to run on (cpu or cuda)")
-    parser.add_argument("--safety_label_mode", type=str, default="causal",
-                        choices=["causal", "legacy"],
-                        help="Use causal per-transition safety labels or the legacy frozen-window relabeling path")
     args = parser.parse_args()
     
     # Set random seeds
@@ -744,8 +725,7 @@ def main():
     if args.mode in ["train", "both"]:
         # Pass the appropriate returns_history for the training phase
         train_model(multi_agent, train_data_df, validation_data_df, 
-                    train_phase_returns_history, validation_phase_returns_history,
-                    safety_label_mode=args.safety_label_mode) # Modified train call
+                    train_phase_returns_history, validation_phase_returns_history)
         
         if args.mode == "both":
             selected_model_path = select_checkpoint_with_bmid()
@@ -778,14 +758,12 @@ def main():
                     print("Warning: no model path, BMID selection, or best model found. Using untrained models.")
         
         # Pass the appropriate returns_history for the test phase
-        test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data,
-                   safety_label_mode=args.safety_label_mode) # Modified test call
+        test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data)
 
 def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame, 
           validation_data: pd.DataFrame, 
           train_returns_history: pd.DataFrame,
-          validation_returns_history: pd.DataFrame,
-          safety_label_mode: str = "causal"):
+          validation_returns_history: pd.DataFrame):
     """
     Train the multi-agent system.
     
@@ -828,8 +806,7 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
             returns_history=train_returns_history,
             train=True,
             batch_size=config.BATCH_SIZE,
-            populate_meta_buffer=True,  # Populate meta-controller's buffer
-            safety_label_mode=safety_label_mode
+            populate_meta_buffer=True  # Populate meta-controller's buffer
         )
         
         train_returns.append(train_stats["return"])
@@ -851,8 +828,7 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
                 returns_history=validation_returns_history,
                 train=False,
                 batch_size=0,
-                populate_meta_buffer=False,  # Don't populate during validation
-                safety_label_mode=safety_label_mode
+                populate_meta_buffer=False  # Don't populate during validation
             )
             
             validation_returns.append(validation_stats["return"])
@@ -931,8 +907,7 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
 
 def test_model(multi_agent: MultiAgentSystem, test_data: pd.DataFrame, 
          test_returns_history: pd.DataFrame,
-         baseline_data: pd.DataFrame = None,
-         safety_label_mode: str = "causal"):
+         baseline_data: pd.DataFrame = None):
     """
     Test the multi-agent system on the test data.
     
@@ -951,8 +926,7 @@ def test_model(multi_agent: MultiAgentSystem, test_data: pd.DataFrame,
         returns_history=test_returns_history,
         train=False,
         batch_size=0,
-        populate_meta_buffer=False,  # Don't populate during testing
-        safety_label_mode=safety_label_mode
+        populate_meta_buffer=False  # Don't populate during testing
     )
     
     # Calculate composite performance score

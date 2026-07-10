@@ -16,7 +16,6 @@ The MARS framework architecture. The system processes the Market State ($s_t$) t
 - **State-of-the-Art Performance**: Achieves superior risk-adjusted returns compared to established DRL baselines. Demonstrates exceptional performance in minimizing drawdowns and volatility, particularly during bear markets.
 - **Modular and Extensible**: The framework is designed with modular components, allowing for easy experimentation with different numbers of agents, risk profiles, and meta-controller strategies.
 
-
 ## Included Test Scenario
 
 The public repository includes the DJI 2024 scenario only:
