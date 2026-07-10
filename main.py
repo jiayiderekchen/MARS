@@ -6,6 +6,8 @@ import torch
 import torch.nn.functional as F
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import os
 import time
@@ -17,7 +19,8 @@ import utils
 from multi_agent import MultiAgentSystem
 
 def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame, 
-          validation_data: pd.DataFrame, returns_history: pd.DataFrame):
+          validation_data: pd.DataFrame, returns_history: pd.DataFrame,
+          safety_label_mode: str = "causal"):
     """
     Train the multi-agent system.
     
@@ -56,7 +59,8 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
             data=train_data,
             returns_history=returns_history,
             train=True,
-            batch_size=config.BATCH_SIZE
+            batch_size=config.BATCH_SIZE,
+            safety_label_mode=safety_label_mode
         )
         
         train_returns.append(train_stats["return"])
@@ -70,7 +74,8 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
                 data=validation_data,
                 returns_history=returns_history,
                 train=False,
-                batch_size=0
+                batch_size=0,
+                safety_label_mode=safety_label_mode
             )
             
             validation_returns.append(validation_stats["return"])
@@ -130,7 +135,8 @@ def train(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
 
 def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame, 
                 returns_history: pd.DataFrame, train: bool = True, 
-                batch_size: int = 64, populate_meta_buffer: bool = False) -> Dict[str, float]:
+                batch_size: int = 64, populate_meta_buffer: bool = False,
+                safety_label_mode: str = "causal") -> Dict[str, float]:
     """
     Run a single episode on the given data.
     
@@ -141,6 +147,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
         train: Whether to train the agents
         batch_size: Batch size for updates (0 for no updates)
         populate_meta_buffer: Whether to populate the meta-controller's replay buffer
+        safety_label_mode: "causal" stores per-transition labels; "legacy" keeps the original relabeling path
         
     Returns:
         Dictionary of episode statistics
@@ -150,6 +157,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
     holdings = np.zeros(config.NUM_STOCKS)
     portfolio_values = [balance]
     daily_returns = []
+    should_log_episode = (not train) or getattr(config, "LOG_TRAINING_DETAIL", False)
     
     # Extract price data and technical indicators
     prices_df = data[[col for col in data.columns if col.endswith('_Adj Close')]]
@@ -176,8 +184,21 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
         if train and populate_meta_buffer:
             multi_agent.add_experience_for_meta_controller(normalized_state)
         
-        # Get appropriate slice of returns history
-        current_slice_returns_history = returns_history.iloc[:t] if returns_history is not None and t > 0 and not returns_history.empty else None
+        # Use only returns already known before the decision at prices_df.iloc[t - 1].
+        causal_history_end = max(t - 1, 0)
+        causal_returns_history = (
+            returns_history.iloc[:causal_history_end]
+            if returns_history is not None and causal_history_end > 0 and not returns_history.empty
+            else None
+        )
+        legacy_returns_history = (
+            returns_history.iloc[:t]
+            if returns_history is not None and t > 0 and not returns_history.empty
+            else None
+        )
+        current_slice_returns_history = (
+            legacy_returns_history if safety_label_mode == "legacy" else causal_returns_history
+        )
 
         # Update agent weights periodically using meta-controller
         if t % config.META_UPDATE_FREQ == 0:
@@ -259,19 +280,20 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
                 timestamp = prices_df.index[t].strftime('%Y-%m-%d')
                 portfolio_value = utils.calculate_portfolio_value(current_prices, holdings, balance)
                 
-                utils.log_trade(
-                    log_dir=f"{config.RESULT_DIR}/log",
-                    timestamp=timestamp,
-                    ticker=ticker,
-                    action=trades[i],
-                    price=current_prices[i],
-                    cost=abs(trade_value) * (1 + config.TRANSACTION_COST),
-                    holdings_before=holdings[i] - trades[i],
-                    holdings_after=holdings[i],
-                    balance_before=balance + trade_value + current_trade_transaction_cost,
-                    balance_after=balance,
-                    portfolio_value=portfolio_value
-                )
+                if should_log_episode:
+                    utils.log_trade(
+                        log_dir=f"{config.RESULT_DIR}/log",
+                        timestamp=timestamp,
+                        ticker=ticker,
+                        action=trades[i],
+                        price=current_prices[i],
+                        cost=abs(trade_value) * (1 + config.TRANSACTION_COST),
+                        holdings_before=holdings[i] - trades[i],
+                        holdings_after=holdings[i],
+                        balance_before=balance + trade_value + current_trade_transaction_cost,
+                        balance_after=balance,
+                        portfolio_value=portfolio_value
+                    )
         
         # Get next prices
         next_prices = np.array([prices_df.iloc[t, i] for i in range(config.NUM_STOCKS)])
@@ -309,19 +331,20 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
             
             # Log the daily performance
             timestamp = prices_df.index[t].strftime('%Y-%m-%d')
-            utils.log_daily_performance(
-                log_dir=log_dir,
-                timestamp=timestamp,
-                portfolio_value=new_portfolio_value,
-                previous_value=portfolio_value,
-                daily_return=daily_return,
-                sharpe_ratio=rolling_sharpe,
-                max_drawdown=current_drawdown,
-                holdings=holdings,
-                prices=next_prices,
-                balance=balance,
-                agent_weights=multi_agent.agent_weights
-            )
+            if should_log_episode:
+                utils.log_daily_performance(
+                    log_dir=log_dir,
+                    timestamp=timestamp,
+                    portfolio_value=new_portfolio_value,
+                    previous_value=portfolio_value,
+                    daily_return=daily_return,
+                    sharpe_ratio=rolling_sharpe,
+                    max_drawdown=current_drawdown,
+                    holdings=holdings,
+                    prices=next_prices,
+                    balance=balance,
+                    agent_weights=multi_agent.agent_weights
+                )
         
         # Calculate reward with improved risk adjustment
         if len(portfolio_values) > 1:
@@ -340,7 +363,7 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
                 max_drawdown = np.max(drawdown)
                 
                 # Penalize high volatility and drawdowns
-                risk_penalty = 0.5 * volatility + 2.0 * max_drawdown
+                risk_penalty = config.REWARD_VOL_WEIGHT * volatility + config.REWARD_DD_WEIGHT * max_drawdown
             else:
                 risk_penalty = 0
             
@@ -364,6 +387,10 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
         
         # Store experience in replay buffer if training
         if train:
+            safety_target = None
+            if safety_label_mode == "causal":
+                safety_target = utils.estimate_risk(normalized_state, action, causal_returns_history)
+
             for agent in multi_agent.agents:
                 agent.replay_buffer.add(
                     state=normalized_state,
@@ -371,7 +398,8 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
                     reward=reward,
                     next_state=normalized_next_state,
                     done=False,
-                    unsafe=is_unsafe
+                    unsafe=is_unsafe,
+                    safety_target=safety_target
                 )
             
             # Update agents
@@ -402,7 +430,8 @@ def run_episode(multi_agent: MultiAgentSystem, data: pd.DataFrame,
     }
 
 def test(multi_agent: MultiAgentSystem, test_data: pd.DataFrame, 
-         returns_history: pd.DataFrame, baseline_data: pd.DataFrame = None):
+         returns_history: pd.DataFrame, baseline_data: pd.DataFrame = None,
+         safety_label_mode: str = "causal"):
     """
     Test the multi-agent system on the test data.
     
@@ -420,7 +449,8 @@ def test(multi_agent: MultiAgentSystem, test_data: pd.DataFrame,
         data=test_data,
         returns_history=returns_history,
         train=False,
-        batch_size=0
+        batch_size=0,
+        safety_label_mode=safety_label_mode
     )
     
     # Calculate composite performance score
@@ -580,6 +610,9 @@ def main():
                         help="Path to load models from (for testing)")
     parser.add_argument("--device", type=str, default="cpu",
                         help="Device to run on (cpu or cuda)")
+    parser.add_argument("--safety_label_mode", type=str, default="causal",
+                        choices=["causal", "legacy"],
+                        help="Use causal per-transition safety labels or the legacy frozen-window relabeling path")
     args = parser.parse_args()
     
     # Set random seeds
@@ -611,7 +644,8 @@ def main():
     if args.mode in ["train", "both"]:
         # Pass the appropriate returns_history for the training phase
         train_model(multi_agent, train_data_df, validation_data_df, 
-                    train_phase_returns_history, validation_phase_returns_history) # Modified train call
+                    train_phase_returns_history, validation_phase_returns_history,
+                    safety_label_mode=args.safety_label_mode) # Modified train call
         
         # --- START: CODE FIX ---
         # After training in 'both' mode, reload the best model to ensure the test uses
@@ -637,12 +671,14 @@ def main():
                 print("Warning: No model path specified and no best models found. Using untrained models.")
         
         # Pass the appropriate returns_history for the test phase
-        test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data) # Modified test call
+        test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data,
+                   safety_label_mode=args.safety_label_mode) # Modified test call
 
 def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame, 
           validation_data: pd.DataFrame, 
           train_returns_history: pd.DataFrame,
-          validation_returns_history: pd.DataFrame):
+          validation_returns_history: pd.DataFrame,
+          safety_label_mode: str = "causal"):
     """
     Train the multi-agent system.
     
@@ -675,6 +711,7 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
     
     # Training loop
     for episode in range(config.EPISODES):
+        config.CURRENT_EPISODE = episode
         start_time = time.time()
         
         # Train on training data
@@ -684,7 +721,8 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
             returns_history=train_returns_history,
             train=True,
             batch_size=config.BATCH_SIZE,
-            populate_meta_buffer=True  # Populate meta-controller's buffer
+            populate_meta_buffer=True,  # Populate meta-controller's buffer
+            safety_label_mode=safety_label_mode
         )
         
         train_returns.append(train_stats["return"])
@@ -706,7 +744,8 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
                 returns_history=validation_returns_history,
                 train=False,
                 batch_size=0,
-                populate_meta_buffer=False  # Don't populate during validation
+                populate_meta_buffer=False,  # Don't populate during validation
+                safety_label_mode=safety_label_mode
             )
             
             validation_returns.append(validation_stats["return"])
@@ -785,7 +824,8 @@ def train_model(multi_agent: MultiAgentSystem, train_data: pd.DataFrame,
 
 def test_model(multi_agent: MultiAgentSystem, test_data: pd.DataFrame, 
          test_returns_history: pd.DataFrame,
-         baseline_data: pd.DataFrame = None):
+         baseline_data: pd.DataFrame = None,
+         safety_label_mode: str = "causal"):
     """
     Test the multi-agent system on the test data.
     
@@ -804,7 +844,8 @@ def test_model(multi_agent: MultiAgentSystem, test_data: pd.DataFrame,
         returns_history=test_returns_history,
         train=False,
         batch_size=0,
-        populate_meta_buffer=False  # Don't populate during testing
+        populate_meta_buffer=False,  # Don't populate during testing
+        safety_label_mode=safety_label_mode
     )
     
     # Calculate composite performance score

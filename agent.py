@@ -28,7 +28,8 @@ class ReplayBuffer:
         self.buffer = deque(maxlen=capacity)
     
     def add(self, state: np.ndarray, action: np.ndarray, reward: float, 
-            next_state: np.ndarray, done: bool, unsafe: bool):
+            next_state: np.ndarray, done: bool, unsafe: bool,
+            safety_target: Optional[float] = None):
         """
         Add a transition to the buffer.
         
@@ -39,8 +40,9 @@ class ReplayBuffer:
             next_state: Next state
             done: Whether the episode is done
             unsafe: Whether the action was unsafe
+            safety_target: Causal risk label available at transition time
         """
-        self.buffer.append((state, action, reward, next_state, done, unsafe))
+        self.buffer.append((state, action, reward, next_state, done, unsafe, safety_target))
     
     def sample(self, batch_size: int) -> Tuple:
         """
@@ -53,7 +55,11 @@ class ReplayBuffer:
             Batch of transitions
         """
         batch = random.sample(self.buffer, min(batch_size, len(self.buffer)))
-        states, actions, rewards, next_states, dones, unsafes = zip(*batch)
+        if len(batch[0]) == 7:
+            states, actions, rewards, next_states, dones, unsafes, safety_targets = zip(*batch)
+        else:
+            states, actions, rewards, next_states, dones, unsafes = zip(*batch)
+            safety_targets = [np.nan] * len(batch)
         
         return (
             np.array(states),
@@ -61,7 +67,10 @@ class ReplayBuffer:
             np.array(rewards, dtype=np.float32),
             np.array(next_states),
             np.array(dones, dtype=np.float32),
-            np.array(unsafes, dtype=np.float32)
+            np.array(unsafes, dtype=np.float32),
+            np.array([
+                np.nan if target is None else target for target in safety_targets
+            ], dtype=np.float32)
         )
     
     def __len__(self) -> int:
@@ -153,7 +162,13 @@ class SafetyCriticAgent:
         
         if explore:
             # Add exploration noise
-            noise = np.random.normal(0, 0.1, size=self.action_dim)
+            initial_noise = getattr(config, "EXPLORATION_NOISE_INITIAL", 0.1)
+            final_noise = getattr(config, "EXPLORATION_NOISE_FINAL", initial_noise)
+            decay_episodes = max(1, getattr(config, "EXPLORATION_NOISE_DECAY_EPISODES", 1))
+            current_episode = max(0, getattr(config, "CURRENT_EPISODE", 0))
+            decay_fraction = min(current_episode / decay_episodes, 1.0)
+            noise_std = initial_noise + decay_fraction * (final_noise - initial_noise)
+            noise = np.random.normal(0, noise_std, size=self.action_dim)
             action = np.clip(action + noise, -1, 1)
         
         return action
@@ -207,7 +222,7 @@ class SafetyCriticAgent:
             }
         
         # Sample from replay buffer
-        states, actions, rewards, next_states, dones, unsafes = self.replay_buffer.sample(batch_size)
+        states, actions, rewards, next_states, dones, unsafes, safety_targets = self.replay_buffer.sample(batch_size)
         
         # Convert to tensors
         states_tensor = torch.FloatTensor(states).to(self.device)
@@ -232,8 +247,13 @@ class SafetyCriticAgent:
         
         # Update safety critic
         safety_predictions = self.safety_critic(states_tensor, actions_tensor)
-        safety_targets = torch.FloatTensor(utils.estimate_risk_batch(states, actions, returns_history)).unsqueeze(1).to(self.device)
-        safety_loss = nn.MSELoss()(safety_predictions, safety_targets)
+        missing_safety_targets = np.isnan(safety_targets)
+        if np.any(missing_safety_targets):
+            fallback_targets = utils.estimate_risk_batch(states, actions, returns_history)
+            safety_targets = safety_targets.copy()
+            safety_targets[missing_safety_targets] = fallback_targets[missing_safety_targets]
+        safety_targets_tensor = torch.FloatTensor(safety_targets).unsqueeze(1).to(self.device)
+        safety_loss = nn.MSELoss()(safety_predictions, safety_targets_tensor)
         
         self.safety_optimizer.zero_grad()
         safety_loss.backward()

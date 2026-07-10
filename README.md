@@ -16,6 +16,23 @@ The MARS framework architecture. The system processes the Market State ($s_t$) t
 - **State-of-the-Art Performance**: Achieves superior risk-adjusted returns compared to established DRL baselines. Demonstrates exceptional performance in minimizing drawdowns and volatility, particularly during bear markets.
 - **Modular and Extensible**: The framework is designed with modular components, allowing for easy experimentation with different numbers of agents, risk profiles, and meta-controller strategies.
 
+## Corrected Release
+
+This version uses the corrected causal safety-label path by default. Safety-critic targets are computed and stored per transition using only information available at that transition's own timestep. The original legacy path is still available for comparison with `--safety_label_mode legacy`, but new experiments should use the default `causal` mode.
+
+The repository also includes a validation-only BMID checkpoint selector in `helper/bmid_selector.py`. BMID is a model-selection utility, not a change to the MARS trading architecture. It selects a saved checkpoint from validation return, validation Sharpe, and validation drawdown only; it does not inspect test performance.
+
+## Included Test Scenario
+
+The public repository includes the DJI 2024 scenario only:
+
+- training: 2018-01-01 to 2022-12-31
+- validation: 2023-01-01 to 2023-12-31
+- test: 2024-01-01 to 2024-12-31
+- baseline: DJI index data
+
+Other scenarios used in extended experiments are not bundled in this repository. Researchers who need additional scenarios can contact the author or prepare/download the corresponding datasets themselves.
+
 
 ## 🛠️ Installation
 
@@ -33,10 +50,7 @@ cd MARS
 pip install -r requirements.txt
 ```
 
-3. **Data is included**: The repository includes pre-processed financial datasets:
-   - Training, validation, and test datasets (2018-2024)
-   - DJI baseline data for comparison
-   - Stock universe configuration files
+3. **DJI 2024 data is included**: The repository includes the pre-processed DJI 2024 training, validation, and test split, DJI baseline data, and stock-universe configuration files.
 
 ## 🚀 Quick Start
 
@@ -56,6 +70,25 @@ python main.py --mode test --model_path result/best_models/
 
 ```bash
 python main.py --mode both
+```
+
+### Optional: Select a Checkpoint with BMID
+
+After training, select a checkpoint using validation-only BMID:
+
+```bash
+python helper/bmid_selector.py \
+  --stats result/training_validation_stats.csv \
+  --checkpoint-root result \
+  --dataset DJI_2024 \
+  --episode-min 100 \
+  --episode-max 150
+```
+
+The command writes `result/bmid_selected_checkpoint.json`, including the selected episode and checkpoint path. Evaluate the selected checkpoint with:
+
+```bash
+python main.py --mode test --model_path result/models_episode_<selected_episode>/
 ```
 
 ## 📖 Citation

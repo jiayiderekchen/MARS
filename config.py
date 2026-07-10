@@ -83,5 +83,14 @@ PERFORMANCE_WEIGHTS = {
     'drawdown': 0.2     # 20% weight for drawdown (penalized)
 }
 
+# Non-architectural tuning controls. Defaults preserve the original behavior.
+REWARD_VOL_WEIGHT = 0.5
+REWARD_DD_WEIGHT = 2.0
+META_RISK_WEIGHT = 0.5
+EXPLORATION_NOISE_INITIAL = 0.1
+EXPLORATION_NOISE_FINAL = 0.1
+EXPLORATION_NOISE_DECAY_EPISODES = 1
+CURRENT_EPISODE = 0
+
 # Evaluation parameters
 EVAL_FREQUENCY = 10  # Evaluate every 10 episodes 

@@ -145,7 +145,7 @@ class MultiAgentSystem:
         mean_risk = torch.mean(weighted_risks)
         
         # Objective: maximize return/risk ratio, minimize risk
-        objective = mean_return / std_return - 0.5 * mean_risk
+        objective = mean_return / std_return - config.META_RISK_WEIGHT * mean_risk
         loss = -objective  # Minimize negative objective
         
         # Update meta-controller
@@ -272,7 +272,7 @@ class MultiAgentSystem:
         mean_risk = torch.mean(weighted_risks)
         
         # Objective: maximize return/risk ratio, minimize risk
-        objective = mean_return / std_return - 0.5 * mean_risk
+        objective = mean_return / std_return - config.META_RISK_WEIGHT * mean_risk
         loss = -objective  # Minimize negative objective
         
         # Update meta-controller
