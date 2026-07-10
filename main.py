@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import os
 import time
 import json
+import random
 from datetime import datetime
 import argparse
 from pathlib import Path
@@ -698,6 +699,7 @@ def main():
     
     # Set random seeds
     np.random.seed(config.SEED)
+    random.seed(config.SEED)
     torch.manual_seed(config.SEED)
     
     # Load data
