@@ -3,7 +3,7 @@ Configuration parameters for the MARS.
 """
 
 # General parameters
-SEED = 42
+SEED = 123
 VERBOSE = True
 SAVE_RESULTS = True
 RESULT_DIR = "result/"
@@ -67,7 +67,7 @@ LEARNING_RATE_SAFETY = 0.0002
 LEARNING_RATE_META = 0.001
 
 # Training parameters
-EPISODES = 300
+EPISODES = 200
 PATIENCE = 150  # Early stopping patience
 BATCH_SIZE = 64
 BUFFER_SIZE = 100000

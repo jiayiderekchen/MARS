@@ -66,6 +66,8 @@ python main.py --mode test
 python main.py --mode both
 ```
 
+The default configuration is set for the corrected DJI 2024 reproducibility run: seed 123, 200 training episodes, and automatic validation-only BMID checkpoint selection.
+
 
 ## 📖 Citation
 
