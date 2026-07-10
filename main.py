@@ -679,6 +679,18 @@ def load_bmid_selected_checkpoint_path() -> Optional[str]:
     print(f"Loading BMID-selected checkpoint from {selection_path}: {checkpoint_path}")
     return checkpoint_path
 
+def load_released_checkpoint_path() -> Optional[str]:
+    """
+    Load the bundled checkpoint used for checkpoint-level DJI 2024 reproduction.
+    """
+    checkpoint_path = getattr(config, "RELEASED_CHECKPOINT_PATH", "")
+    if not checkpoint_path:
+        return None
+    if not os.path.exists(checkpoint_path):
+        return None
+    print(f"Loading released checkpoint: {checkpoint_path}")
+    return checkpoint_path
+
 def main():
     """
     Main function.
@@ -752,12 +764,15 @@ def main():
             if selected_model_path is not None:
                 multi_agent.load_models(selected_model_path)
             else:
+                released_model_path = load_released_checkpoint_path()
                 best_model_path = f"{config.RESULT_DIR}/best_models"
-                if os.path.exists(best_model_path):
+                if released_model_path is not None:
+                    multi_agent.load_models(released_model_path)
+                elif os.path.exists(best_model_path):
                     print(f"BMID selection not found. Loading best model from {best_model_path}.")
                     multi_agent.load_models(best_model_path)
                 else:
-                    print("Warning: no model path, BMID selection, or best model found. Using untrained models.")
+                    print("Warning: no model path, BMID selection, released checkpoint, or best model found. Using untrained models.")
         
         # Pass the appropriate returns_history for the test phase
         test_model(multi_agent, test_data_df, test_phase_returns_history, baseline_data)

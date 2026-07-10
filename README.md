@@ -60,13 +60,16 @@ python main.py --mode train
 python main.py --mode test
 ```
 
+In a fresh clone, this command loads the bundled DJI 2024 checkpoint at
+`checkpoints/dji2024_seed123_ep130/`.
+
 ### Step 3: Train and Test Together
 
 ```bash
 python main.py --mode both
 ```
 
-The default configuration is set for the corrected DJI 2024 reproducibility run: seed 123, 200 training episodes, and automatic validation-only BMID checkpoint selection.
+The default training configuration is set for the corrected DJI 2024 run: seed 123, 200 training episodes, and automatic validation-only BMID checkpoint selection over episodes 100-200. From-scratch reinforcement-learning training is stochastic, so exact metrics may vary. For exact checkpoint-level reproduction, use `python main.py --mode test`, which evaluates the bundled checkpoint unless a local `result/bmid_selected_checkpoint.json` exists.
 
 
 ## 📖 Citation
