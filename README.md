@@ -63,6 +63,9 @@ python main.py --mode test
 In a fresh clone, this command loads the bundled DJI 2024 checkpoint at
 `checkpoints/dji2024_seed123_ep130/`.
 
+In a local evaluation on the bundled DJI 2024 data, this checkpoint (seed 123, episode 130) produced a Sharpe ratio of 2.16436.
+Table 2 of the paper reports 2.84 for the seed-42 run.
+
 ### Step 3: Train and Test Together
 
 ```bash
